@@ -1,0 +1,28 @@
+# Build and test output logs
+*.log
+
+# Executables
+*.exe
+fir_tb
+firdma_tb
+tb_sys
+fir_ref
+txt2wav
+wav_to_txt
+
+# Large generated data files
+noisy.txt
+filtered.txt
+filtered_sim.txt
+filtered_dma_sim.txt
+clean.txt
+clean_0p5x.txt
+clean_2x.txt
+dump.txt
+
+# Audio files
+*.wav
+
+# System files
+.DS_Store
+Thumbs.db
