@@ -1,63 +1,75 @@
-# Embedded Systems Design Portfolio
+# FIR Filter & DMA Integration in the SAYAC Embedded System
 
-This repository contains a collection of advanced projects and exercises focused on Embedded Systems Design, Hardware/Software Co-design, and Digital Signal Processing (DSP) architectures. The projects transition from standalone C++ software implementations to full system-level hardware modeling using **SystemC**.
+![C++](https://img.shields.io/badge/C%2B%2B-11%2B-blue.svg)
+![SystemC](https://img.shields.io/badge/SystemC-2.3.0-green.svg)
 
-## Project Architecture & Modules
+This repository contains the final project for the **Object-Oriented Modeling of Electronic Circuits** course at the **University of Tehran**. 
 
-### 1. FIR Filter Software Implementation (`fir_filter/`)
-This module implements a finite impulse response (FIR) filter purely in C++ to process audio signals. It serves as the algorithmic foundation before moving to hardware acceleration.
-- **FIR Filter Engine (`fir_filter.cpp`):** Implements the DSP filtering logic using Q1.15 fixed-point arithmetic for optimized hardware-like calculations. It loads coefficients and noisy signals, processes them, and outputs the filtered data.
-- **Audio Utilities:** Custom C++ scripts (`txt_to_wav.cpp`, `wav_to_txt.cpp`) built to parse `.wav` audio binaries into raw integer text arrays and vice versa, enabling seamless verification of the filter on real audio samples.
-- **Documentation:** Included specifications for RTL IP cores and the mathematical properties of the chosen FIR filter design.
+The project documents the design, implementation, and integration of a hardware-accelerated audio processing pipeline within the SAYAC embedded system using **SystemC**.
 
-### 2. SystemC Hardware Architectures (`embedded_system/`)
-This directory models full System-on-Chip (SoC) architectures utilizing the **SystemC** library. It demonstrates two distinct communication topologies for integrating a CPU with memory and hardware accelerators.
+## 🎯 Project Objective
+The goal is to filter a noisy audio file (`noisy.txt`, ≈220,500 samples) through a **31-tap FIR hardware accelerator** driven by a dedicated **DMA controller**, and subsequently apply time-scaling algorithms (1×, 2×, and 0.5×) using the processor.
 
-#### A. System with Bus Interface (`system_with_bus_interface/`)
-Models a traditional shared-bus architecture where all modules compete for access to a common data and address bus.
-- **Memory Map:** Components are strictly memory-mapped (e.g., Main Memory at `0x0000`, MMA at `0x8000`, DMA at `0x8008`, PIC at `0x8010`, etc.).
-- **Hardware Accelerators:** 
-  - **FIRAcc & FIRDMA:** A hardware implementation of the FIR filter alongside a dedicated DMA engine to stream data in and out via `sc_fifo` channels.
-  - **MatMulAcc (MMA):** A Matrix Multiplication hardware accelerator.
-- **Programmable Interrupt Controller (PIC):** A custom PIC module that handles interrupt requests (IRQs) from the DMA, MMA, and FIR accelerators, vectoring them to the CPU via `INT` and `INTA_bar` lines.
-- **Processors:** Implements `SayacInterface` and `processorWithPIC` acting as the master CPU managing the hardware stack.
-- **Verification:** Comprehensive SystemC testbenches (`*TB.cpp`) to simulate bus arbitration and validate data integrity.
+Because the audio file exceeds the 16-bit addressable memory space (64 KB), a **windowed chunking execution flow** was designed: the processor loads 512-sample blocks into RAM, delegates filtering to the hardware accelerator via DMA, and iterates until the entire file is processed.
 
-#### B. System with Channel Interface (`system_with_channel_interface/`)
-Explores an alternative communication paradigm utilizing point-to-point channel interfaces (FIFOs, TLM-like transactors) rather than a shared bus.
-- **Transactors:** Uses Master/Slave transactor models (`Transactor.cpp`, `SlaveTransactor.cpp`) to abstract communication overhead.
-- **Concurrency & Throughput:** Demonstrates how decoupled channels can improve simultaneous hardware execution and data streaming to accelerators compared to bus-locking models.
-- **Shared IP Cores:** Reuses the core algorithmic logic of the DMA, PIC, and Accelerators, adapted for channel-based signaling.
+---
 
-## Requirements & Dependencies
+## 🏗️ Incremental Project Structure
 
-To build, compile, and run these projects, you will need the following tools:
-* **C++ Compiler:** `g++` (GCC) or MSVC with C++11 or higher support.
-* **SystemC Library:** The `embedded_system` directories require the Accellera SystemC library installed and linked correctly against the compiler (`-lsystemc`).
+The project was developed in five incremental phases:
 
-## Building & Simulating
+### Part 1: Standalone FIR Accelerator (FIRAcc)
+- **Mathematical Foundation:** Implements a 31-tap discrete-time convolution equation.
+- **Q1.15 Fixed-Point Arithmetic:** Uses fixed-point math to avoid costly floating-point hardware (including 64-bit accumulation and saturation).
+- **Overlap Buffer:** Uses a dedicated 30-sample overlap buffer to maintain continuity across 512-sample chunks.
+- **SystemC Mapping:** Modeled as a Bus Functional Model (BFM) using SystemC FIFOs and threads.
 
-### Compiling the Software FIR Filter
-Navigate to the `fir_filter` directory.
+### Part 2: DMA Controller (FIRDMA)
+- A dedicated DMA unit bridging system memory and the FIR Accelerator.
+- Operates as both a *Target* (CPU-configurable registers) and an *Initiator* (autonomous bus master).
+- Communicates with the FIR Accelerator exclusively through SystemC FIFO channels.
+
+### Parts 3 & 4: Full System Integration (Bus Interface)
+- Integrates all hardware modules (CPU, Bus Arbiter, Memory, FIRDMA, and FIR Accelerator) into a unified memory-mapped architecture.
+- **Processor Firmware:** Uses a *bracketing approach* (acting as a bus master but relying internally on C++ logic) to chunk data, program DMA registers, and service hardware interrupts via a Programmable Interrupt Controller (PIC).
+- **Post-Processing:** The CPU performs decimation (2× speed) and interpolation (0.5× speed) on the filtered data.
+
+### Part 5: Transaction Level Modeling (TLM Channel Interface)
+- Migrates the physical pin-based arbiter to a TLM approach using a SystemC Channel (`sc_channel`) to dramatically reduce simulation computation time.
+- Uses **Master and Slave Transactors** to convert pin-level outputs into channel blocking function calls (`burstRead`, `burstWrite`) and vice versa for legacy peripherals.
+
+---
+
+## 🚀 Compilation & Simulation Instructions
+
+All components are designed to be compiled in a Linux/WSL environment using the **SystemC 2.3.0** library.
+
+### Standalone FIR Filter Testing (C++)
 ```bash
 cd fir_filter
 g++ txt_to_wav.cpp -o txt2wav
 g++ wav_to_txt.cpp -o wav_to_txt
 g++ fir_filter.cpp -o fir_filter
-
-# Workflow: wav -> txt -> filter -> txt -> wav
 ```
 
-### Compiling the SystemC Modules
-For the hardware models, you must link the SystemC library. Assuming SystemC is installed at `/usr/local/systemc`:
+### Full System Integration (Bus Interface)
+*Requires SystemC to be installed in `/usr/local/systemc-2.3.0` (or update paths accordingly).*
 ```bash
 cd embedded_system/system_with_bus_interface
-g++ -I/usr/local/systemc/include -L/usr/local/systemc/lib-linux64 FIR_TB.cpp -lsystemc -o fir_sim
-./fir_sim
+g++ -I/usr/local/systemc-2.3.0/include -L/usr/local/systemc-2.3.0/lib-linux64 TB.cpp -lsystemc -o tb_sys
+LD_LIBRARY_PATH=/usr/local/systemc-2.3.0/lib-linux64 ./tb_sys
 ```
 
-## Note on Ignored Files
-Large binaries, executable outputs (`*.exe`), simulator traces, logs (`*.log`), and generated I/O files (`*.txt`, `*.wav`) are excluded via `.gitignore` to keep the repository history clean and performant.
+### Full System Integration (TLM Channel Interface)
+```bash
+cd embedded_system/system_with_channel_interface
+g++ -I/usr/local/systemc-2.3.0/include -L/usr/local/systemc-2.3.0/lib-linux64 TB.cpp busChannel.cpp Transactor.cpp SlaveTransactor.cpp -lsystemc -o tb_sys
+LD_LIBRARY_PATH=/usr/local/systemc-2.3.0/lib-linux64 ./tb_sys
+```
 
-## Project Report
-For a deep dive into the design methodology, cycle-accurate simulation results, and architectural tradeoffs, please see the comprehensive **[`final_report.pdf`](./final_report.pdf)** at the root of the repository.
+*Upon execution, the system reads `noisy.txt` and generates `clean.txt`, `clean_0p5x.txt`, and `clean_2x.txt` via the fully hardware-accelerated TLM DMA pipeline.*
+
+---
+
+## 📄 Final Report
+For an in-depth dive into the system architecture, memory map, register configurations, and bug fixes, please refer to the [**`final_report.pdf`**](./final_report.pdf) located at the root of the repository.
